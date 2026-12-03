@@ -90,7 +90,7 @@ fn main() {
             }
             app.manage(Backend(Mutex::new(child)));
 
-            let quit = MenuItem::with_id(app, "quit", "Quit", true, None)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&quit])?;
             let window =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
