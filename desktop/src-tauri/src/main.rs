@@ -100,7 +100,7 @@ fn main() {
                     .title("Explain My Data")
                     .inner_size(1200.0, 820.0)
                     .min_inner_size(800.0, 600.0)
-                    .menu(&menu)
+                    .menu(menu)
                     .build()?;
 
             window.set_focus()?;

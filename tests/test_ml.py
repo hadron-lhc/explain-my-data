@@ -2,7 +2,10 @@
 Tests para src/ml.py — detección de target y recomendación de modelos.
 """
 
+from pathlib import Path
+
 import pandas as pd
+import pytest
 
 from src.analysis import analyze_dataset
 from src.insights import Insight
@@ -22,6 +25,18 @@ from src.ml import (
 def _analyze(df: pd.DataFrame):
     report = analyze_dataset(df)
     return report
+
+
+def _load_qa_dataset(name: str) -> pd.DataFrame:
+    path = (
+        Path(__file__).resolve().parents[2]
+        / "explain-my-data-qa"
+        / "datasets"
+        / name
+    )
+    if not path.is_file():
+        pytest.skip("requires the local sibling explain-my-data-qa dataset corpus")
+    return pd.read_csv(path)
 
 
 # ---------------------------------------------------------------------------
@@ -287,7 +302,7 @@ class TestGenerateMLInsights:
 
 class TestIntegration:
     def test_titanic_detects_survived(self):
-        df = pd.read_csv("../explain-my-data-qa/datasets/titanic.csv")
+        df = _load_qa_dataset("titanic.csv")
         report = _analyze(df)
         rec = report.ml_recommendation
         # survived/alive son equivalentes (P1): el fold puede elegir
@@ -297,21 +312,21 @@ class TestIntegration:
         assert len(report.ml_insights) >= 2
 
     def test_iris_detects_species(self):
-        df = pd.read_csv("../explain-my-data-qa/datasets/iris.csv")
+        df = _load_qa_dataset("iris.csv")
         report = _analyze(df)
         rec = report.ml_recommendation
         assert rec.target == "Species"
         assert rec.task_type == "multiclass"
 
     def test_diamonds_detects_price(self):
-        df = pd.read_csv("../explain-my-data-qa/datasets/diamonds.csv")
+        df = _load_qa_dataset("diamonds.csv")
         report = _analyze(df)
         rec = report.ml_recommendation
         assert rec.target == "price"
         assert rec.task_type == "regression"
 
     def test_ml_insights_in_executive_summary(self):
-        df = pd.read_csv("../explain-my-data-qa/datasets/titanic.csv")
+        df = _load_qa_dataset("titanic.csv")
         report = _analyze(df)
         exec_ml = [
             i
