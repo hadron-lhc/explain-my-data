@@ -36,9 +36,18 @@ uv sync
 
 ### Desktop app
 
-Installers for Linux, Windows, and macOS are published in [GitHub Releases](https://github.com/hadron-lhc/explain-my-data/releases)
-when a `v*` tag is pushed. Users do not need to install Python. See
-[`docs/DESKTOP_APP.md`](docs/DESKTOP_APP.md) for build details and platform requirements.
+Installers for Linux, Windows, and macOS are published in [GitHub Releases](https://github.com/hadron-lhc/explain-my-data/releases).
+Choose the latest release, then download the installer for your operating system:
+
+| Operating system | File to download | Installation |
+| --- | --- | --- |
+| Ubuntu/Debian, 64-bit | `.deb` | Open the downloaded file with the software installer, or run `sudo apt install ./<file>.deb` from its download folder. |
+| Windows, 64-bit | `.exe` | Run the installer and follow its steps. If WebView2 is missing, the installer may need internet access to download it. |
+| macOS | `.dmg` | Open the disk image and drag Explain My Data to Applications. If macOS warns that the app is from an unidentified developer, Control-click it, choose **Open**, then confirm. |
+
+After installation, open **Explain My Data**, then drop a CSV file into the window or choose it from the file picker. Analysis runs locally; Python does not need to be installed, and the CSV is not uploaded. The current Linux package supports 64-bit Ubuntu/Debian. Check the release assets for the macOS architecture that is available.
+
+Download the installer asset (`.deb`, `.exe`, or `.dmg`), not GitHub's **Source code** ZIP or tarball; those contain the project files and are not installers. If a release has no installer assets yet, its packaging workflow may still be running or may have failed. See [`docs/DESKTOP_APP.md`](docs/DESKTOP_APP.md) for build details and platform requirements.
 
 ## Usage
 
