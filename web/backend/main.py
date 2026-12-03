@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
+import threading
+from collections import OrderedDict
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
+import plotly
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from src.analysis import analyze_dataset
@@ -25,6 +30,44 @@ MAX_UPLOAD_BYTES = int(os.environ.get("EMD_MAX_UPLOAD_BYTES", str(20 * 1024 * 10
 # Carpeta de la SPA. En el contenedor UI y API comparten origen, lo
 # que permite que api.js use URLs relativas.
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+PLOTLY_JS_PATH = Path(plotly.__file__).parent / "package_data" / "plotly.min.js"
+
+# Cachés en memoria por contenido del CSV. El flujo de la UI hace
+# /analyze, /clean y /report sobre el mismo archivo; sin caché se
+# recalcula el análisis 3-4 veces. El contenedor es de una sola
+# instancia, así que la caché se comparte entre requests mientras
+# esté despierto. Es acotada para no crecer sin control.
+ANALYSIS_CACHE_MAX_ENTRIES = 3
+CLEAN_CACHE_MAX_ENTRIES = 2
+
+_analysis_cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
+_clean_cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
+_cache_lock = threading.Lock()
+
+
+def _cache_get(cache: OrderedDict[str, Any], key: str) -> Any | None:
+    with _cache_lock:
+        value = cache.get(key)
+
+        if value is not None:
+            cache.move_to_end(key)
+
+        return value
+
+
+def _cache_put(
+    cache: OrderedDict[str, Any],
+    key: str,
+    value: Any,
+    max_entries: int,
+) -> None:
+    with _cache_lock:
+        cache[key] = value
+        cache.move_to_end(key)
+
+        while len(cache) > max_entries:
+            cache.popitem(last=False)
+
 
 app = FastAPI(
     title="Explain My Data API",
@@ -45,7 +88,16 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-def read_csv_upload(file: UploadFile) -> pd.DataFrame:
+@app.get("/plotly.min.js", include_in_schema=False)
+def plotly_javascript() -> FileResponse:
+    return FileResponse(
+        PLOTLY_JS_PATH,
+        media_type="application/javascript",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
+
+
+def read_csv_upload(file: UploadFile) -> tuple[pd.DataFrame, str]:
     if not file.filename:
         raise HTTPException(
             status_code=400,
@@ -61,6 +113,7 @@ def read_csv_upload(file: UploadFile) -> pd.DataFrame:
     # Lectura acotada: nunca más de MAX_UPLOAD_BYTES en memoria.
     chunks: list[bytes] = []
     total = 0
+    digest = hashlib.sha256()
 
     while chunk := file.file.read(1024 * 1024):
         total += len(chunk)
@@ -74,15 +127,18 @@ def read_csv_upload(file: UploadFile) -> pd.DataFrame:
                 ),
             )
 
+        digest.update(chunk)
         chunks.append(chunk)
 
     try:
-        return pd.read_csv(io.BytesIO(b"".join(chunks)))
+        dataframe = pd.read_csv(io.BytesIO(b"".join(chunks)))
     except Exception as exc:
         raise HTTPException(
             status_code=400,
             detail=f"Could not read CSV file: {exc}",
         ) from exc
+
+    return dataframe, digest.hexdigest()
 
 
 def parse_numeric_ranges(
@@ -139,7 +195,11 @@ def parse_numeric_ranges(
 
 @app.post("/analyze")
 def analyze_csv(file: UploadFile = File(...)):
-    df = read_csv_upload(file)
+    df, digest = read_csv_upload(file)
+    cached = _cache_get(_analysis_cache, digest)
+
+    if cached is not None:
+        return cached
 
     try:
         report = analyze_dataset(df)
@@ -149,6 +209,7 @@ def analyze_csv(file: UploadFile = File(...)):
             detail=f"Analysis failed: {exc}",
         ) from exc
 
+    _cache_put(_analysis_cache, digest, report, ANALYSIS_CACHE_MAX_ENTRIES)
     return report
 
 
@@ -168,14 +229,31 @@ def report_csv(
     ),
 ):
     """Genera un informe HTML autocontenido listo para descargar."""
-    df = read_csv_upload(file)
+    df, digest = read_csv_upload(file)
     hide_ids = {item.strip() for item in hide.split(",") if item.strip()}
     hidden_charts = {
         item.strip() for item in hide_charts.split(",") if item.strip()
     }
 
+    report = _cache_get(_analysis_cache, digest)
+
+    if report is None:
+        try:
+            report = analyze_dataset(df)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Report generation failed: {exc}",
+            ) from exc
+
+        _cache_put(
+            _analysis_cache,
+            digest,
+            report,
+            ANALYSIS_CACHE_MAX_ENTRIES,
+        )
+
     try:
-        report = analyze_dataset(df)
         html_content = render_html_report(
             report,
             hide_ids=hide_ids,
@@ -214,7 +292,7 @@ def clean_csv(
         ),
     ),
 ):
-    df = read_csv_upload(file)
+    df, digest = read_csv_upload(file)
 
     if format not in ("json", "csv"):
         raise HTTPException(
@@ -223,24 +301,56 @@ def clean_csv(
         )
 
     try:
-        profile = profile_dataset(df)
-        quality = quality_dataset(df, profile)
-
         parsed_numeric_ranges = parse_numeric_ranges(
             numeric_ranges,
         )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
 
-        outlier_column_set = {
-            column.strip() for column in outlier_columns.split(",") if column.strip()
-        }
+    outlier_column_set = {
+        column.strip() for column in outlier_columns.split(",") if column.strip()
+    }
 
-        unknown_outlier_columns = outlier_column_set - set(df.columns)
+    unknown_outlier_columns = outlier_column_set - set(df.columns)
 
-        if unknown_outlier_columns:
-            raise ValueError(
+    if unknown_outlier_columns:
+        raise HTTPException(
+            status_code=400,
+            detail=(
                 "Unknown columns selected for outlier removal: "
                 f"{sorted(unknown_outlier_columns)}"
-            )
+            ),
+        )
+
+    cache_key = hashlib.sha256(
+        json.dumps(
+            {
+                "digest": digest,
+                "remove_duplicates": remove_duplicates,
+                "missing_numeric_strategy": missing_numeric_strategy,
+                "missing_categorical_strategy": missing_categorical_strategy,
+                "replace_invalid_values": replace_invalid_values,
+                "convert_type_mismatches": convert_type_mismatches,
+                "outlier_strategy": outlier_strategy,
+                "outlier_columns": sorted(outlier_column_set),
+                "numeric_ranges": numeric_ranges,
+            },
+            sort_keys=True,
+        ).encode()
+    ).hexdigest()
+
+    if format == "json":
+        cached = _cache_get(_clean_cache, cache_key)
+
+        if cached is not None:
+            return cached
+
+    try:
+        profile = profile_dataset(df)
+        quality = quality_dataset(df, profile)
 
         config = CleaningConfig(
             remove_duplicates=remove_duplicates,
@@ -296,7 +406,7 @@ def clean_csv(
             detail=f"Cleaning failed: {exc}",
         ) from exc
 
-    return {
+    result = {
         "report": cleaning_report,
         "analysis": cleaned_analysis,
         "data": (
@@ -305,6 +415,9 @@ def clean_csv(
             .to_dict(orient="records")
         ),
     }
+
+    _cache_put(_clean_cache, cache_key, result, CLEAN_CACHE_MAX_ENTRIES)
+    return result
 
 
 # SPA montada al final (las rutas de API registradas antes tienen

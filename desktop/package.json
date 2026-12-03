@@ -1,0 +1,14 @@
+{
+  "name": "explain-my-data-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "tauri": "tauri",
+    "build:frontend": "uv run python prepare_frontend.py",
+    "build": "npm run build:frontend && tauri icon assets/app-icon.svg --output src-tauri/icons && tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.8.4"
+  }
+}

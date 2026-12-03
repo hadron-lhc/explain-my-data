@@ -18,6 +18,8 @@ import {
 
 import { renderExtraCharts, renderInsightsSection, reportChartIdentities } from "./charts.js";
 
+await window.plotlyReady;
+
 const fileInput = document.getElementById("file-input");
 const analyzeButton = document.getElementById("analyze-button");
 const status = document.getElementById("status");

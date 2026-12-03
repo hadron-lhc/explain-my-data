@@ -1,6 +1,6 @@
 # Explain My Data
 
-**Live demo:** <https://explainmydata.help>
+**Live demo:** <https://app.explainmydata.help>
 
 A lightweight CSV dataset analyzer that automatically detects patterns, generates insights, and creates visualizations. **No ML or LLMs** — all analysis is statistical, and conclusions are generated from deterministic templates.
 
@@ -33,6 +33,12 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.12.
 ```bash
 uv sync
 ```
+
+### Desktop app
+
+Installers for Linux, Windows, and macOS are published in [GitHub Releases](https://github.com/hadron-lhc/explain-my-data/releases)
+when a `v*` tag is pushed. Users do not need to install Python. See
+[`docs/DESKTOP_APP.md`](docs/DESKTOP_APP.md) for build details and platform requirements.
 
 ## Usage
 
@@ -91,7 +97,7 @@ Downloaded PDF/HTML reports respect these choices through `/report?hide=...` and
 
 ### Deployment (Cloudflare)
 
-The backend and UI are deployed as a **Cloudflare Worker + Container**, with scale-to-zero behavior and a single origin.
+The backend and UI are deployed as a **Cloudflare Worker + Container**, with scale-to-zero behavior and a single origin. The public URL is <https://app.explainmydata.help> (custom domain); the `workers.dev` URL is optional fallback (it can be disabled with `"workers_dev": false`). Only same-origin `POST` requests to `/analyze`, `/clean` and `/report` wake the container; bot scans return `404` at the edge.
 
 See [`docs/DEPLOY.md`](docs/DEPLOY.md) for the complete deployment guide. To deploy:
 

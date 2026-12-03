@@ -1,8 +1,8 @@
 name: Deploy
 
+# El deploy a Cloudflare Containers está desactivado: el contenedor
+# agotó la franquicia en pocos días. Solo se ejecuta manualmente.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:

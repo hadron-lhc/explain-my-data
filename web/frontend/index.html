@@ -8,7 +8,23 @@
 
     <link rel="stylesheet" href="style.css" />
 
-    <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+    <script>
+      // Dev SPA (port 5500) uses the API on port 8000. Desktop builds
+      // inject a dynamic loopback URL before page scripts run.
+      if (location.port === "5500") {
+        window.EXPLAIN_MY_DATA_API_URL = "http://127.0.0.1:8000";
+      }
+    </script>
+    <script>
+      window.plotlyReady = new Promise((resolve, reject) => {
+        const plotlyScript = document.createElement("script");
+        const apiUrl = window.EXPLAIN_MY_DATA_API_URL ?? "";
+        plotlyScript.src = `${apiUrl}/plotly.min.js`;
+        plotlyScript.onload = resolve;
+        plotlyScript.onerror = () => reject(new Error("Could not load Plotly."));
+        document.head.append(plotlyScript);
+      });
+    </script>
   </head>
 
   <body>
@@ -348,14 +364,6 @@
       </section>
     </main>
 
-    <script>
-      // Dev: la SPA servida por http.server (puerto 5500) apunta al
-      // backend local. Servida por el backend (uvicorn/contenedor,
-      // cualquier otro puerto) usa same-origin y no necesita config.
-      if (location.port === "5500") {
-        window.EXPLAIN_MY_DATA_API_URL = "http://127.0.0.1:8000";
-      }
-    </script>
     <script type="module" src="app.js"></script>
   </body>
 </html>

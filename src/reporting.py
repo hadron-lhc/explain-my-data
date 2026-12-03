@@ -17,7 +17,9 @@ from __future__ import annotations
 import html
 from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
 
+import plotly
 import plotly.graph_objects as go
 
 from src.analysis import AnalysisReport
@@ -152,6 +154,9 @@ window.addEventListener("load", function () {
   setTimeout(function () { window.print(); }, 700);
 });
 """
+
+_PLOTLY_JS_PATH = Path(plotly.__file__).parent / "package_data" / "plotly.min.js"
+_PLOTLY_JS = _PLOTLY_JS_PATH.read_text(encoding="utf-8")
 
 
 def _esc(value: object) -> str:
@@ -940,7 +945,7 @@ def render_html_report(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Explain My Data — Report</title>
-<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script>{_PLOTLY_JS}</script>
 <style>{_STYLESHEET}</style>
 <script>{_AUTO_PRINT_SCRIPT}</script>
 </head>

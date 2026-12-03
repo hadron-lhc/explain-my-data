@@ -1,7 +1,13 @@
 // Same-origin por defecto (contenedor/producción: UI y API servidas
 // por el mismo backend). Para dev con http.server en otro puerto,
 // index.html define window.EXPLAIN_MY_DATA_API_URL.
-const API_URL = window.EXPLAIN_MY_DATA_API_URL ?? "";
+const isDesktopApp =
+  window.location.protocol === "tauri:" ||
+  window.location.protocol === "asset:" ||
+  window.location.hostname === "tauri.localhost";
+const API_URL =
+  window.EXPLAIN_MY_DATA_API_URL ??
+  (isDesktopApp ? "http://127.0.0.1:8765" : "");
 
 async function requestReport(endpoint, formData, errorMessage) {
   const response = await fetch(`${API_URL}${endpoint}`, {

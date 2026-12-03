@@ -3,6 +3,16 @@
   "name": "explain-my-data",
   "main": "worker/index.js",
   "compatibility_date": "2026-10-19",
+  "workers_dev": true,
+  "routes": [
+    {
+      "pattern": "app.explainmydata.help",
+      "custom_domain": true
+    }
+  ],
+  "assets": {
+    "directory": "./web/frontend"
+  },
   "containers": [
     {
       "class_name": "ExplainMyData",

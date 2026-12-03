@@ -1,0 +1,112 @@
+name: Desktop packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            name: linux-x64
+            bundle: deb
+          - os: windows-latest
+            name: windows-x64
+            bundle: nsis
+          - os: macos-latest
+            name: macos-native
+            bundle: dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.92.0
+
+      - uses: astral-sh/setup-uv@v10.3.2
+        with:
+          enable-cache: true
+
+      - name: Install Linux webview build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev
+
+      - name: Install application dependencies
+        run: uv sync --frozen --no-dev
+
+      - name: Build Python backend bundle
+        run: >-
+          uv run --with-requirements desktop/requirements-build.txt --
+          pyinstaller --clean --noconfirm --onefile --strip --name emd-backend
+          --distpath desktop/backend-onefile-dist --workpath desktop/build/pyinstaller
+          --specpath desktop/build
+          --additional-hooks-dir desktop/hooks
+          --paths . --exclude-module pandas.tests --exclude-module scipy.tests
+          --exclude-module numpy.tests --exclude-module plotly.tests
+          --exclude-module pytest
+          --exclude-module pygments --exclude-module py --exclude-module pluggy
+          --exclude-module iniconfig --exclude-module setuptools --exclude-module wheel
+          --exclude-module uvloop --exclude-module httptools --exclude-module websockets
+          --exclude-module watchfiles --exclude-module yaml
+          --hidden-import web.backend.main desktop/server.py
+
+      - name: Install Tauri dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Build desktop installer
+        working-directory: desktop
+        run: npm run build -- --bundles ${{ matrix.bundle }}
+
+      - name: Record installer sizes
+        run: uv run python desktop/measure_artifacts.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: explain-my-data-${{ matrix.name }}
+          path: desktop/src-tauri/target/release/bundle/**/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+
+      - name: Publish installers on GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          mapfile -t installers < <(find release -type f \( -name '*.deb' -o -name '*.exe' -o -name '*.dmg' \) -print | sort)
+          if [ "${#installers[@]}" -eq 0 ]; then
+            echo "No desktop installers were downloaded"
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" "${installers[@]}" \
+            --title "$RELEASE_TAG" --generate-notes

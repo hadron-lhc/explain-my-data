@@ -69,6 +69,16 @@ data/messy_sales.csv
 # Generated files
 # =========================
 
+# Local-only planning notes
+/local-plans/
+/desktop/frontend-dist/
+/desktop/backend-dist/
+/desktop/backend-onefile-dist/
+/desktop/build/
+/desktop/node_modules/
+/desktop/src-tauri/target/
+/desktop/src-tauri/icons/
+
 *.log
 *.tmp
 output*.txt
